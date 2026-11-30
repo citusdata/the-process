@@ -204,14 +204,29 @@ jobs:
             echo "No the-process commit; leaving citus image_suffix unchanged."
             exit 0
           fi
+          head_sha=$(git rev-parse HEAD)
+          remote_sha=$(git ls-remote origin refs/heads/automation/dependency-security-sync | awk '{print $1}')
+          if [ "$remote_sha" != "$head_sha" ]; then
+            echo "origin/automation/dependency-security-sync (${remote_sha:-missing}) != HEAD (${head_sha}); leaving citus image_suffix unchanged."
+            exit 0
+          fi
           tp_sha=$(git rev-parse --short HEAD)
           cd citus
           source "$GITHUB_WORKSPACE/.github/scripts/safe_push.sh"
-          sed -i -E "s|(image_suffix:\s*)\"[^\"]*\"|\1\"-dev-${tp_sha}\"|" .github/workflows/build_and_test.yml
-          if git diff --quiet -- .github/workflows/build_and_test.yml; then
+          if [ -f .github/ci-versions.json ]; then
+            target=".github/ci-versions.json"
+            jq -e --arg suffix "-dev-${tp_sha}" \
+              'if type == "object" and has("image_suffix") then .image_suffix = $suffix else error("missing image_suffix in ci-versions.json") end' \
+              "$target" > "${target}.tmp"
+            mv "${target}.tmp" "$target"
+          else
+            target=".github/workflows/build_and_test.yml"
+            sed -i -E "s|(image_suffix:\s*)\"[^\"]*\"|\1\"-dev-${tp_sha}\"|" "$target"
+          fi
+          if git diff --quiet -- "$target"; then
             echo "citus image_suffix already -dev-${tp_sha}."
           else
-            git add .github/workflows/build_and_test.yml
+            git add "$target"
             git commit -m "Point CI at the-process dev image for synced requirements"
             safe_push automation/dependency-security-sync "$CITUS_BASE_SHA"
           fi

@@ -29,8 +29,7 @@ jobs:
       - name: Checkout the-process
         uses: actions/checkout@v4
         with:
-          ref: master
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
           path: the-process
           token: ${{ steps.app-token.outputs.token }}
 
@@ -112,25 +111,58 @@ jobs:
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
           CITUS_PR: ${{ steps.resolve.outputs.citus_pr }}
         run: |
-          # Derive the abbreviation exactly as circleci/images/Makefile does
-          # (git rev-parse --short), rather than blindly taking 7 chars, so the
-          # suffix always matches the tag the image was actually pushed with.
-          short_sha=$(git -C the-process rev-parse --short "$MERGE_SHA")
-          postfix="-v${short_sha}"
+          # Derive the suffix via circleci/images/Makefile on a depth-1 checkout
+          # matching build-test-images.yml so it always equals the pushed tag.
+          postfix=$(RELEASE=1 make -C the-process/circleci/images -s print-tag-suffix)
+          if ! [[ "$postfix" =~ ^-v[0-9a-f]{7,}$ ]]; then
+            echo "::error::Invalid postfix from print-tag-suffix: '${postfix}'"
+            exit 1
+          fi
 
           cd citus
-          sed -i -E "s#(image_suffix:\s*)\"-(v|dev-)[0-9a-f]+\"#\1\"${postfix}\"#" .github/workflows/build_and_test.yml
+          if [ -f .github/ci-versions.json ]; then
+            target=".github/ci-versions.json"
+            cur_sha=$(jq -er 'if type == "object" and has("image_suffix") and has("the_process_sha") then .the_process_sha else error("missing image_suffix or the_process_sha in ci-versions.json") end' "$target")
+            if [ -n "$cur_sha" ] && [ "$cur_sha" != "$MERGE_SHA" ]; then
+              cmp_status=$(gh api "repos/citusdata/the-process/compare/${MERGE_SHA}...${cur_sha}" --jq '.status')
+              if [ "$cmp_status" = "ahead" ]; then
+                echo "Refusing to regress ${target} from ${cur_sha} back to ${MERGE_SHA}."
+                gh pr comment "$CITUS_PR" --repo citusdata/citus --body "the-process sync merged at ${MERGE_SHA}, but ${target} is already ahead at ${cur_sha}; leaving unchanged."
+                exit 0
+              fi
+            fi
 
-          if git diff --quiet -- .github/workflows/build_and_test.yml; then
-            echo "No build_and_test.yml image_suffix change needed."
-            gh pr comment "$CITUS_PR" --repo citusdata/citus --body "the-process sync merged at ${MERGE_SHA}. image_suffix already matches ${postfix}."
+            citus_meta=$(jq -ec '{postgres: (.postgres | to_entries | sort_by(.key | tonumber) | from_entries), default_pg_major, style_checker_tools_version}' "$target")
+            tp_meta=$(jq -ec '{postgres: (.postgres_ci | with_entries(.value |= gsub("~"; "")) | to_entries | sort_by(.key | tonumber) | from_entries), default_pg_major, style_checker_tools_version}' ../the-process/versions.json)
+            if [ "$citus_meta" != "$tp_meta" ]; then
+              echo "Refusing to partially stamp ${target}: versions.json at ${MERGE_SHA} differs."
+              gh pr comment "$CITUS_PR" --repo citusdata/citus --body "the-process sync merged at ${MERGE_SHA}, but versions.json changed relative to this PR's ${target}; rebase or merge main first."
+              exit 0
+            fi
+
+            jq -e --arg suffix "$postfix" --arg sha "$MERGE_SHA" \
+              '.image_suffix = $suffix | .the_process_sha = $sha' \
+              "$target" > "${target}.tmp"
+            mv "${target}.tmp" "$target"
+            update_note="updated ${target} (image_suffix=${postfix}, the_process_sha=${MERGE_SHA})"
+            unchanged_note="${target} already matches ${postfix} (${MERGE_SHA})"
+          else
+            target=".github/workflows/build_and_test.yml"
+            sed -i -E "s#(image_suffix:\s*)\"-(v|dev-)[0-9a-f]+\"#\1\"${postfix}\"#" "$target"
+            update_note="updated build_and_test.yml image_suffix to ${postfix}"
+            unchanged_note="image_suffix already matches ${postfix}"
+          fi
+
+          if git diff --quiet -- "$target"; then
+            echo "No ${target} change needed."
+            gh pr comment "$CITUS_PR" --repo citusdata/citus --body "the-process sync merged at ${MERGE_SHA}. ${unchanged_note}."
             exit 0
           fi
 
           git config user.name "packagingApp[bot]"
           git config user.email "packagingApp[bot]@users.noreply.github.com"
-          git add .github/workflows/build_and_test.yml
+          git add "$target"
           git commit -m "Update image_suffix from merged the-process commit"
           git push origin automation/dependency-security-sync
 
-          gh pr comment "$CITUS_PR" --repo citusdata/citus --body "the-process sync merged at ${MERGE_SHA}; updated build_and_test.yml image_suffix to ${postfix}."
+          gh pr comment "$CITUS_PR" --repo citusdata/citus --body "the-process sync merged at ${MERGE_SHA}; ${update_note}."

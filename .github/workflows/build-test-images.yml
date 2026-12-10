@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - "**"
+    paths:
+      - "circleci/images/**"
+      - "versions.json"
+      - ".github/scripts/versions.py"
+      - ".github/scripts/notify_citus.py"
+      - ".github/workflows/build-test-images.yml"
 
   workflow_dispatch:
 
@@ -139,3 +145,54 @@ jobs:
       matrix:
         command: [citusupgradetester, pgupgradetester, stylechecker]
     steps: *build_shared_image_steps
+
+  notify_citus:
+    name: notify-citus
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    needs:
+      - prepare_pgversion_matrix
+      - build_dev_images_per_postgres
+      - build_dev_images_shared
+      - build_release_images
+      - build_release_images_shared
+    if: >-
+      always() &&
+      !cancelled() &&
+      github.repository == 'citusdata/the-process' &&
+      needs.prepare_pgversion_matrix.result == 'success' &&
+      (
+        (
+          needs.prepare_pgversion_matrix.outputs.is_release_branch == 'true' &&
+          needs.build_release_images.result == 'success' &&
+          needs.build_release_images_shared.result == 'success'
+        ) ||
+        (
+          needs.prepare_pgversion_matrix.outputs.is_release_branch != 'true' &&
+          github.ref_name == 'automation/dependency-security-sync' &&
+          needs.build_dev_images_per_postgres.result == 'success' &&
+          needs.build_dev_images_shared.result == 'success'
+        )
+      )
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Generate GitHub App token
+        id: app_token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.GH_APP_KEY }}
+          owner: citusdata
+          repositories: citus
+
+      - name: Notify citus that CI images are ready
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: >-
+          python3 .github/scripts/notify_citus.py versions.json
+          --ref-name="${REF_NAME}"
+          --sha="${COMMIT_SHA}"

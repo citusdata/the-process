@@ -17,3 +17,6 @@ jobs:
 
       - name: Run Python script unit tests
         run: python3 -m unittest discover -s .github/scripts/tests -v
+
+      - name: Validate versions.json
+        run: python3 .github/scripts/versions.py validate versions.json

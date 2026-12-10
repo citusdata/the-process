@@ -16,7 +16,18 @@ This repository contains the source code for docker images that are used in [cit
 
 ## 1. Makefile
 
-The creation of the images is driven by the [Makefile](circleci/images/Makefile). The Makefile has the list of pinned versions of postgres we build against. For images specific to the postgres version there will be targets to build and push the image for a specific postgres version, or all pinned versions at once. Secondly all images can be build with the `build-all` target and pushed with `push-all`.
+The creation of the images is driven by the [Makefile](circleci/images/Makefile), which reads the
+pinned PostgreSQL, Citus upgrade, and tools versions from [versions.json](versions.json). For
+images specific to the postgres version there will be targets to build and push the image for a
+specific postgres version, or all pinned versions at once. Secondly all images can be build with
+the `build-all` target and pushed with `push-all`.
+
+The release process and maintainer tasks (PostgreSQL bumps, `versions.json` fields, and starting a
+release line) are documented in `citusdata/citus` under `.github/skills/citus-release-process/`
+(see [references/postgres-versions.md][postgres-versions-doc]).
+
+[postgres-versions-doc]:
+https://github.com/citusdata/citus/blob/main/.github/skills/citus-release-process/references/postgres-versions.md
 
 During development and maintenance of the images you can freely call `make` with the desired targets. The images will be tagged with a `-devYYYYmmddHHMM` suffix to indicate these are development images. Since the minute is included in the tag, most often this will create new tags for every run. A new tag doesn't mean new images. The normal docker caching system is active. When a layer does not change it will be reused in a new tagged artifact.
 
@@ -42,7 +53,10 @@ The [extbuilder](https://github.com/citusdata/the-process/tree/master/circleci/i
 
 This image contains all the artifacts required to produce a build of citus binaries for exactly 1 postgres version. This image is built for every supported Postgres version. Any scripts driving the build are contained in the citus repostiroy.
 
-The postgres version is installed from the pgdg apt archive. This allows us to install older versions, and therefore keep the versions of postgres pinned during normal release cycles. To bump the version of the Postgres to build against one should change the version as pinned in the `Makefile`
+The postgres version is installed from the pgdg apt archive. This allows us to install older
+versions, and therefore keep the versions of postgres pinned during normal release cycles. To bump
+the version of Postgres to build against, update the version pinned in
+[versions.json](versions.json).
 
 ### exttester
 

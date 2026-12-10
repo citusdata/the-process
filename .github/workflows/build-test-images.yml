@@ -7,9 +7,16 @@ on:
 
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'master' && !startsWith(github.ref_name, 'release-') }}
+
 jobs:
   prepare_pgversion_matrix:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # Need the repo checked out in order to read the file
       - uses: actions/checkout@v5
@@ -22,8 +29,9 @@ jobs:
   build_dev_images_per_postgres:
     if: github.ref_name != 'master'
     name: push-test-images-for-dev
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
+      contents: read
       packages: write
     needs:
       - prepare_pgversion_matrix
@@ -59,8 +67,9 @@ jobs:
   build_dev_images_shared:
     if: github.ref_name != 'master'
     name: push-test-images-for-dev
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
+      contents: read
       packages: write
     env:
       RELEASE_FLAG: ""
@@ -95,8 +104,9 @@ jobs:
     if: github.ref_name == 'master'
     needs: prepare_pgversion_matrix
     name: push-test-images-for-release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
+      contents: read
       packages: write
     env:
       RELEASE_FLAG: "1"
@@ -111,8 +121,9 @@ jobs:
   build_release_images_shared:
     if: github.ref_name == 'master'
     name: push-shared-images-for-release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
+      contents: read
       packages: write
     env:
       RELEASE_FLAG: "1"

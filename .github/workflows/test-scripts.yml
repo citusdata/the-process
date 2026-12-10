@@ -1,0 +1,19 @@
+name: test-scripts
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Run Python script unit tests
+        run: python3 -m unittest discover -s .github/scripts/tests -v

@@ -20,3 +20,6 @@ jobs:
 
       - name: Validate versions.json
         run: python3 .github/scripts/versions.py validate versions.json
+
+      - name: Check release branch compatibility
+        run: python3 .github/scripts/check_release_compat.py

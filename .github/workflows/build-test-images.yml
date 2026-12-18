@@ -1,0 +1,28 @@
+name: build-test-images
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "circleci/images/**"
+      - "versions.json"
+      - ".github/scripts/versions.py"
+      - ".github/scripts/notify_citus.py"
+      - ".github/workflows/build-test-images.yml"
+      - ".github/workflows/reusable-build-test-images.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_name != 'master' && !startsWith(github.ref_name, 'release-') }}
+
+jobs:
+  build:
+    uses: ./.github/workflows/reusable-build-test-images.yml
+    secrets: inherit

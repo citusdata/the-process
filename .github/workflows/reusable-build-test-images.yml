@@ -1,30 +1,32 @@
-name: build-test-images
+name: reusable-build-test-images
 
 on:
-  push:
-    branches:
-      - "**"
-    paths:
-      - "circleci/images/**"
-      - "versions.json"
-      - ".github/scripts/versions.py"
-      - ".github/scripts/notify_citus.py"
-      - ".github/workflows/build-test-images.yml"
-
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      scripts_ref:
+        description: "Git ref to load .github/scripts from; empty uses the checked-out branch"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_name != 'master' && !startsWith(github.ref_name, 'release-') }}
 
 jobs:
   prepare_pgversion_matrix:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - name: Load shared scripts
+        id: load_scripts
+        if: inputs.scripts_ref != ''
+        env:
+          SCRIPTS_REF: ${{ inputs.scripts_ref }}
+        run: |
+          git fetch --no-tags --depth=1 -- origin "${SCRIPTS_REF}"
+          rm -rf .github/scripts
+          git restore --source=FETCH_HEAD --worktree -- .github/scripts
+          echo "scripts_sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
       - id: read_versions
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -35,6 +37,7 @@ jobs:
       # Will look like '["17.12","18.7","19.0"]'
       pgversions: ${{ steps.read_versions.outputs.pgversions }}
       is_release_branch: ${{ steps.read_versions.outputs.is_release_branch }}
+      scripts_sha: ${{ steps.load_scripts.outputs.scripts_sha }}
 
   build_dev_images_per_postgres:
     if: needs.prepare_pgversion_matrix.outputs.is_release_branch != 'true'
@@ -56,6 +59,15 @@ jobs:
     steps: &build_images_per_pg_steps
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Load shared scripts
+        if: needs.prepare_pgversion_matrix.outputs.scripts_sha != ''
+        env:
+          SCRIPTS_REF: ${{ needs.prepare_pgversion_matrix.outputs.scripts_sha }}
+        run: |
+          git fetch --no-tags --depth=1 -- origin "${SCRIPTS_REF}"
+          rm -rf .github/scripts
+          git restore --source=FETCH_HEAD --worktree -- .github/scripts
 
       - name: 'Login to GitHub Container Registry'
         uses: docker/login-action@v4
@@ -93,6 +105,15 @@ jobs:
     steps: &build_shared_image_steps
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Load shared scripts
+        if: needs.prepare_pgversion_matrix.outputs.scripts_sha != ''
+        env:
+          SCRIPTS_REF: ${{ needs.prepare_pgversion_matrix.outputs.scripts_sha }}
+        run: |
+          git fetch --no-tags --depth=1 -- origin "${SCRIPTS_REF}"
+          rm -rf .github/scripts
+          git restore --source=FETCH_HEAD --worktree -- .github/scripts
 
       - name: 'Login to GitHub Container Registry'
         uses: docker/login-action@v4
@@ -177,6 +198,15 @@ jobs:
       )
     steps:
       - uses: actions/checkout@v5
+
+      - name: Load shared scripts
+        if: needs.prepare_pgversion_matrix.outputs.scripts_sha != ''
+        env:
+          SCRIPTS_REF: ${{ needs.prepare_pgversion_matrix.outputs.scripts_sha }}
+        run: |
+          git fetch --no-tags --depth=1 -- origin "${SCRIPTS_REF}"
+          rm -rf .github/scripts
+          git restore --source=FETCH_HEAD --worktree -- .github/scripts
 
       - name: Generate GitHub App token
         id: app_token
